@@ -80,7 +80,8 @@ extension ArrangementModel {
             globalVariables: """
                 signal ping: std_logic;
                 signal pong: std_logic;
-                """
+                """,
+            arrangements: []
         )
     }
 
