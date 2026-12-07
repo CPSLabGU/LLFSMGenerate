@@ -17,12 +17,12 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.4.2"),
-        .package(url: "https://github.com/mipalgu/VHDLMachines", from: "5.0.0"),
+        .package(url: "https://github.com/mipalgu/VHDLMachines", from: "5.0.1"),
         .package(url: "https://github.com/mipalgu/VHDLParsing", from: "2.7.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
         .package(url: "https://github.com/mipalgu/VHDLKripkeStructureGenerator.git", from: "0.6.2"),
         .package(url: "https://github.com/CPSLabGU/SwiftUtils.git", from: "1.0.0"),
-        .package(url: "https://github.com/CPSLabGU/VHDLJSModels", from: "3.0.0"),
+        .package(url: "https://github.com/CPSLabGU/VHDLJSModels", from: "4.0.0"),
         .package(url: "https://github.com/CPSLabGU/VHDLKripkeStructures", from: "2.0.0"),
     ],
     targets: [

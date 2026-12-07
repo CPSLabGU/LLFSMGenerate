@@ -157,7 +157,7 @@ public struct Generate: ParsableCommand {
         let model = try decoder.decode(ArrangementModel.self, from: model)
         let arrangement = try Arrangement(
             model: model,
-            basePath: self.pathURL.deletingLastPathComponent()
+            arrangement: self.pathURL
         )
         let data = try encoder.encode(arrangement)
         try data.write(to: pathURL.appendingPathComponent("arrangement.json", isDirectory: false))

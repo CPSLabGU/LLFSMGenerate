@@ -136,30 +136,10 @@ public struct VHDLGenerator: ParsableCommand {
         }
         try manager.createDirectory(at: vhdlFolder, withIntermediateDirectories: true)
         try model.machines.forEach {
-            let path = URL(fileURLWithPath: $0.path, isDirectory: true)
-            var cleanCommand = try CleanCommand.parse([path.path])
-            try cleanCommand.run()
-            var generateCommand = try Generate.parse([path.path])
-            try generateCommand.run()
-            var vhdlCommand = try VHDLGenerator.parse([path.path])
-            try vhdlCommand.run()
-            let machineVHDLFolder = path.appendingPathComponent("build/vhdl", isDirectory: true)
-            let files = try manager.contentsOfDirectory(
-                at: machineVHDLFolder,
-                includingPropertiesForKeys: nil
-            )
-            guard files.allSatisfy({ $0.lastPathComponent.lowercased().hasSuffix(".vhd") }) else {
-                throw GenerationError.invalidGeneration(
-                    message: "Failed to generate VHDL for machine \(path.lastPathComponent)"
-                )
-            }
-            try files.forEach {
-                let target = vhdlFolder.appendingPathComponent($0.lastPathComponent, isDirectory: false)
-                if manager.fileExists(atPath: target.path) {
-                    try manager.removeItem(at: target)
-                }
-                try manager.copyItem(at: $0, to: target)
-            }
+            try self.generateVHDL(reference: $0, manager: manager, vhdlFolder: vhdlFolder)
+        }
+        try model.arrangements.forEach {
+            try self.generateVHDL(reference: $0, manager: manager, vhdlFolder: vhdlFolder)
         }
         if manager.fileExists(atPath: destination.path) {
             try manager.removeItem(at: destination)
@@ -212,6 +192,40 @@ public struct VHDLGenerator: ParsableCommand {
             )
         }
         try files.write(to: buildFolder, options: FileWrapper.WritingOptions.atomic, originalContentsURL: nil)
+    }
+
+    /// Generated the VHDL files for a single entity.
+    /// - Parameters:
+    ///   - reference: The reference to the entity.
+    ///   - manager: The file manager to use for file operations.
+    ///   - vhdlFolder: The folder where the generated VHDL files should be placed.
+    /// - Throws: An error if the VHDL generation fails.
+    @inlinable
+    func generateVHDL(reference: LLFSMReference, manager: FileManager, vhdlFolder: URL) throws {
+        let path = URL(fileURLWithPath: reference.path, isDirectory: true)
+        var cleanCommand = try CleanCommand.parse([path.path])
+        try cleanCommand.run()
+        var generateCommand = try Generate.parse([path.path])
+        try generateCommand.run()
+        var vhdlCommand = try VHDLGenerator.parse([path.path])
+        try vhdlCommand.run()
+        let machineVHDLFolder = path.appendingPathComponent("build/vhdl", isDirectory: true)
+        let files = try manager.contentsOfDirectory(
+            at: machineVHDLFolder,
+            includingPropertiesForKeys: nil
+        )
+        guard files.allSatisfy({ $0.lastPathComponent.lowercased().hasSuffix(".vhd") }) else {
+            throw GenerationError.invalidGeneration(
+                message: "Failed to generate VHDL for entity \(path.lastPathComponent)"
+            )
+        }
+        try files.forEach {
+            let target = vhdlFolder.appendingPathComponent($0.lastPathComponent, isDirectory: false)
+            if manager.fileExists(atPath: target.path) {
+                try manager.removeItem(at: target)
+            }
+            try manager.copyItem(at: $0, to: target)
+        }
     }
 
 }
