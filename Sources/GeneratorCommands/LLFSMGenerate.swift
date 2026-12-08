@@ -57,16 +57,16 @@
 import ArgumentParser
 
 /// Main program for `llfsmgenerate`.
-public struct LLFSMGenerate: ParsableCommand {
+public struct LLFSMGenerate: AsyncParsableCommand {
 
     /// This struct acts as an umbrella struct to multiple `ParsableCommand` subcommands.
     public static let configuration = CommandConfiguration(
         commandName: "llfsm-generate",
         abstract: "A utility for performing operations on LLFSM formats.",
-        version: "3.1.1",
+        version: "3.2.0",
         subcommands: [
             Generate.self, VHDLGenerator.self, CleanCommand.self, InstallCommand.self, GraphCommand.self,
-            ReportCommand.self,
+            ReportCommand.self, StructureCommand.self,
         ]
     )
 

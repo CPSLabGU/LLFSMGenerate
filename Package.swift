@@ -6,6 +6,9 @@ import PackageDescription
 /// Package definition.
 let package = Package(
     name: "LLFSMGenerate",
+    platforms: [
+        .macOS(.v12)
+    ],
     products: [
         // Products define the executables and libraries a package produces, making them visible to other
         // packages.
@@ -23,7 +26,7 @@ let package = Package(
         .package(url: "https://github.com/mipalgu/VHDLKripkeStructureGenerator.git", from: "0.6.2"),
         .package(url: "https://github.com/CPSLabGU/SwiftUtils.git", from: "1.0.0"),
         .package(url: "https://github.com/CPSLabGU/VHDLJSModels", from: "4.0.0"),
-        .package(url: "https://github.com/CPSLabGU/VHDLKripkeStructures", from: "2.0.0"),
+        .package(url: "https://github.com/CPSLabGU/VHDLKripkeStructures", from: "2.1.0"),
     ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
