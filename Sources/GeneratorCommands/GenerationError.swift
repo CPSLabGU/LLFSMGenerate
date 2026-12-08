@@ -75,11 +75,15 @@ public enum GenerationError: Error, Equatable, Codable, Hashable, Sendable, Cust
     /// An invalid layout for new machine.
     case invalidLayout(message: String)
 
+    /// An error with a dependency.
+    case invalidDependency(message: String)
+
     /// The message contained within the error.
     @inlinable public var description: String {
         switch self {
         case .invalidMachine(let message), .invalidExportation(let message), .invalidFormat(let message),
-            .invalidGeneration(let message), .invalidInput(let message), .invalidLayout(let message):
+            .invalidGeneration(let message), .invalidInput(let message), .invalidLayout(let message),
+            .invalidDependency(let message):
             return "\(message)"
         }
     }
