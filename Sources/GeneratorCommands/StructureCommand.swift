@@ -22,6 +22,10 @@ public struct StructureCommand: AsyncParsableCommand {
     @ArgumentParser.Argument(help: "The path to the arrangement.")
     @usableFromInline var path: String
 
+    /// The computation engine to use for generating Kripke structures.
+    @Option(name: .shortAndLong, help: "The computation engine to use for generating Kripke structures.")
+    @usableFromInline var engine: Engine = .default
+
     /// The path to the JS model file.
     @inlinable var model: URL {
         self.url.appendingPathComponent("model.json", isDirectory: false)
@@ -51,7 +55,8 @@ public struct StructureCommand: AsyncParsableCommand {
         let dependencies = try model.kripkeStructures
         let kripkeStructure = await KripkeStructure(
             arrangement: arrangement,
-            kripkeStructures: dependencies
+            kripkeStructures: dependencies,
+            engine: self.engine
         )
         let manager = FileManager.default
         if manager.fileExists(atPath: self.output.path) {
@@ -122,7 +127,7 @@ extension ArrangementModel {
                 let modelData = try Data(contentsOf: modelPath)
                 let model = try decoder.decode(ArrangementModel.self, from: modelData)
                 try kripkeStructuresDictionary.merge(try model.kripkeStructures) { _, _ in
-                    throw GenerationError.invalidDependency(message: "Duplicate instance: detected")
+                    throw GenerationError.invalidDependency(message: "Duplicate instance detected")
                 }
                 let instanceObj = LLFSMInstance(name: instance, type: type)
                 guard kripkeStructuresDictionary[instanceObj] == nil else {
@@ -151,3 +156,6 @@ extension URL {
         return manager.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 }
+
+/// Add `ExpressibleByArgument` conformance to `Engine`.
+extension Engine: @retroactive ExpressibleByArgument {}
