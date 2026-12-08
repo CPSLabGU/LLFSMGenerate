@@ -89,7 +89,7 @@ final class LLFSMGenerateTests: MachineTester {
     @Test
     func testSubCommands() {
         let subcommands = LLFSMGenerate.configuration.subcommands
-        let expectedCommands = ["model", "vhdl", "clean", "install", "graph", "report"]
+        let expectedCommands = ["model", "vhdl", "clean", "install", "graph", "report", "structure"]
         #expect(subcommands.map { $0._commandName }.sorted() == expectedCommands.sorted())
     }
 
