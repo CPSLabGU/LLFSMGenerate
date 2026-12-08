@@ -60,8 +60,8 @@ import GeneratorCommands
 enum DelegateRunCommand {
 
     /// Delegate to the `LLFSMGenerate` main function.
-    static func main() {
-        LLFSMGenerate.main()
+    static func main() async {
+        await LLFSMGenerate.main()
     }
 
 }

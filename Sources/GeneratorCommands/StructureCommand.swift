@@ -8,7 +8,7 @@ import VHDLMachineTransformations
 import VHDLParsing
 
 /// The command to generate Arrangement Kripke Structures.
-public struct StructureCommand: ParsableCommand {
+public struct StructureCommand: AsyncParsableCommand {
 
     /// The configuration of this command.
     public static let configuration = CommandConfiguration(
