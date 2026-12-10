@@ -3,6 +3,7 @@ import Foundation
 import JavascriptModel
 import VHDLArrangementStructures
 import VHDLKripkeStructures
+import VHDLKripkeStructureStorage
 import VHDLMachines
 import VHDLMachineTransformations
 import VHDLParsing
@@ -52,12 +53,21 @@ public struct StructureCommand: AsyncParsableCommand {
         let modelData = try Data(contentsOf: self.model)
         let model = try decoder.decode(ArrangementModel.self, from: modelData)
         let arrangement = try Arrangement(model: model, arrangement: self.url)
-        let dependencies = try model.kripkeStructures
-        let kripkeStructure = await KripkeStructure(
-            arrangement: arrangement,
-            kripkeStructures: dependencies,
-            engine: self.engine
+        let dependentStores = try await model.stores
+        let combinedStore = InMemoryStore()
+        try await arrangement.buildKripkeStructure(
+            componentStores: dependentStores,
+            into: combinedStore,
+            engine: .default
         )
+        let kripkeStructure = try await KripkeStructure(store: combinedStore)
+        print("Nodes: \(kripkeStructure.nodes.count)")
+        print("Edges: \(kripkeStructure.edges.reduce(0) { $0 + $1.value.count })")
+        // let kripkeStructure = await KripkeStructure(
+        //     arrangement: arrangement,
+        //     kripkeStructures: dependencies,
+        //     engine: self.engine
+        // )
         let manager = FileManager.default
         if manager.fileExists(atPath: self.output.path) {
             try manager.removeItem(at: self.output)
@@ -75,6 +85,24 @@ public struct StructureCommand: AsyncParsableCommand {
 
 /// Add helper for finding Kripke structures.
 extension ArrangementModel {
+
+    /// Get stores.
+    @inlinable var stores: [LLFSMInstance: any KripkeStructureStore] {
+        get async throws {
+            let dependencies = try self.kripkeStructures
+            var types: [VariableName: InMemoryStore] = [:]
+            for (instance, structure) in dependencies where types[instance.type] == nil {
+                let store = InMemoryStore()
+                try await store.load(structure: structure)
+                types[instance.type] = store
+            }
+            return Dictionary(
+                // swiftlint:disable:next force_unwrapping
+                uniqueKeysWithValues: dependencies.map { ($0.key, types[$0.key.type]!) }
+            )
+        }
+    }
+
     /// The kripke structures for each instance inside the arrangement model (recursive).
     @inlinable var kripkeStructures: [LLFSMInstance: KripkeStructure] {
         get throws {
