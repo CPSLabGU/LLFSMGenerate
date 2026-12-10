@@ -27,6 +27,10 @@ public struct StructureCommand: AsyncParsableCommand {
     @Option(name: .shortAndLong, help: "The computation engine to use for generating Kripke structures.")
     @usableFromInline var engine: Engine = .default
 
+    /// The type of store to use for the Kripke structures.
+    @Option(name: .shortAndLong, help: "The type of store to use for the Kripke structures.")
+    @usableFromInline var store: StoreType = .inMemory
+
     /// The path to the JS model file.
     @inlinable var model: URL {
         self.url.appendingPathComponent("model.json", isDirectory: false)
@@ -51,6 +55,44 @@ public struct StructureCommand: AsyncParsableCommand {
     @inlinable
     public init() {}
 
+    /// Make kripke structure store.
+    @inlinable
+    static func makeStore(type: StoreType, path: URL? = nil) throws -> any KripkeStructureStore {
+        switch type {
+        case .inMemory:
+            return InMemoryStore()
+        case .sqlite:
+            guard let path else {
+                throw GenerationError.invalidDependency(
+                    message: "SQLite store requires a valid path"
+                )
+            }
+            return try SQLiteStore(fileURL: path, reset: true)
+        }
+    }
+
+    /// Make kripke structure store.
+    @inlinable
+    static func makeStore(type: StoreType, path: URL? = nil, jsonFile: URL, decoder: JSONDecoder) async throws
+        -> any KripkeStructureStore {
+        switch type {
+        case .inMemory:
+            return try await InMemoryStore(contentsOfJSONLines: jsonFile, decoder: decoder)
+        case .sqlite:
+            guard let path else {
+                throw GenerationError.invalidDependency(
+                    message: "SQLite store requires a valid path"
+                )
+            }
+            return try await SQLiteStore(
+                contentsOfJSONLines: jsonFile,
+                decoder: decoder,
+                fileURL: path,
+                reset: true
+            )
+        }
+    }
+
     /// The main entry point for the command execution.
     @inlinable
     public func run() async throws {
@@ -70,11 +112,11 @@ public struct StructureCommand: AsyncParsableCommand {
         let clock = ContinuousClock()
         var dependentStores: [LLFSMInstance: any KripkeStructureStore] = [:]
         let elapsedTime = try await clock.measure {
-            dependentStores = try await model.stores(buildFolder: self.buildFolder)
+            dependentStores = try await model.stores(buildFolder: self.buildFolder, storeType: self.store)
         }
         print("Done! Elapsed time: \(elapsedTime)")
         let url = self.buildFolder.appendingPathComponent("combined.db", isDirectory: false)
-        let combinedStore = try SQLiteStore(fileURL: url, reset: true)
+        let combinedStore = try StructureCommand.makeStore(type: self.store, path: url)
         try await arrangement.buildKripkeStructure(
             componentStores: dependentStores,
             into: combinedStore,
@@ -226,7 +268,8 @@ extension ArrangementModel {
 
     /// Stores implementation with accumulator `types`.
     @inlinable
-    func stores(buildFolder: URL, types: inout [VariableName: any KripkeStructureStore]) async throws {
+    func stores(buildFolder: URL, types: inout [VariableName: any KripkeStructureStore], storeType: StoreType)
+        async throws {
         let decoder = JSONDecoder()
         for machine in self.machines {
             let path = URL(fileURLWithPath: machine.path, isDirectory: true)
@@ -251,7 +294,7 @@ extension ArrangementModel {
             let kripkeStructureData = try Data(contentsOf: url)
             let kripkeStructure = try decoder.decode(KripkeStructure.self, from: kripkeStructureData)
             let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
-            let store = try SQLiteStore(fileURL: storeURL, reset: true)
+            let store = try StructureCommand.makeStore(type: storeType, path: storeURL)
             try await store.load(structure: kripkeStructure)
             types[type] = store
         }
@@ -277,11 +320,11 @@ extension ArrangementModel {
             }
             let kripkeStructurePath = path.appendingPathComponent("output.stream", isDirectory: false)
             let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
-            let store = try await SQLiteStore(
-                contentsOfJSONLines: kripkeStructurePath,
-                decoder: decoder,
-                fileURL: storeURL,
-                reset: true
+            let store = try await StructureCommand.makeStore(
+                type: storeType,
+                path: storeURL,
+                jsonFile: kripkeStructurePath,
+                decoder: decoder
             )
             types[type] = store
         }
@@ -291,9 +334,10 @@ extension ArrangementModel {
 
     /// Get stores.
     @inlinable
-    func stores(buildFolder: URL) async throws -> [LLFSMInstance: any KripkeStructureStore] {
+    func stores(buildFolder: URL, storeType: StoreType) async throws -> [LLFSMInstance:
+        any KripkeStructureStore] {
         var types: [VariableName: any KripkeStructureStore] = [:]
-        try await self.stores(buildFolder: buildFolder, types: &types)
+        try await self.stores(buildFolder: buildFolder, types: &types, storeType: storeType)
         let stores = try self.instances.map {
             guard let store = types[$0.type] else {
                 throw GenerationError.invalidDependency(
@@ -304,6 +348,7 @@ extension ArrangementModel {
         }
         return Dictionary(uniqueKeysWithValues: stores)
     }
+
 }
 
 /// Add helper for finding Kripke structures in URLs.
@@ -323,3 +368,13 @@ extension URL {
 
 /// Add `ExpressibleByArgument` conformance to `Engine`.
 extension Engine: @retroactive ExpressibleByArgument {}
+
+/// The type of the store.
+@usableFromInline
+enum StoreType: String, ExpressibleByArgument, CaseIterable, Equatable, Hashable, Codable, Sendable {
+    /// An `InMemoryStore`.
+    case inMemory
+
+    /// A `SQLiteStore`.
+    case sqlite
+}
