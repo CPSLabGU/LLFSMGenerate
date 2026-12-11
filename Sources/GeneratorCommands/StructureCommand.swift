@@ -271,6 +271,7 @@ extension ArrangementModel {
     func stores(buildFolder: URL, types: inout [VariableName: any KripkeStructureStore], storeType: StoreType)
         async throws {
         var scheduledTypes = Set(types.keys)
+        // swiftlint:disable:next closure_body_length
         try await withThrowingTaskGroup(of: (VariableName, any KripkeStructureStore).self) { group in
             for machine in self.machines {
                 let path = URL(fileURLWithPath: machine.path, isDirectory: true)
@@ -295,7 +296,8 @@ extension ArrangementModel {
                 let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
                 group.addTask {
                     let kripkeStructureData = try Data(contentsOf: url)
-                    let kripkeStructure = try JSONDecoder().decode(KripkeStructure.self, from: kripkeStructureData)
+                    let kripkeStructure = try JSONDecoder()
+                        .decode(KripkeStructure.self, from: kripkeStructureData)
                     let store = try StructureCommand.makeStore(type: storeType, path: storeURL)
                     try await store.load(structure: kripkeStructure)
                     return (type, store)
