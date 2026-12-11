@@ -270,63 +270,72 @@ extension ArrangementModel {
     @inlinable
     func stores(buildFolder: URL, types: inout [VariableName: any KripkeStructureStore], storeType: StoreType)
         async throws {
-        let decoder = JSONDecoder()
-        for machine in self.machines {
-            let path = URL(fileURLWithPath: machine.path, isDirectory: true)
-            guard path.hasKripkeStructure(suffix: ".machine", fileName: "output.json") else {
-                throw GenerationError.invalidDependency(
-                    message: "The \(machine.name) instance is missing a Kripke structure"
-                )
+        var scheduledTypes = Set(types.keys)
+        try await withThrowingTaskGroup(of: (VariableName, any KripkeStructureStore).self) { group in
+            for machine in self.machines {
+                let path = URL(fileURLWithPath: machine.path, isDirectory: true)
+                guard path.hasKripkeStructure(suffix: ".machine", fileName: "output.json") else {
+                    throw GenerationError.invalidDependency(
+                        message: "The \(machine.name) instance is missing a Kripke structure"
+                    )
+                }
+                guard
+                    let type = VariableName(
+                        rawValue: String(path.lastPathComponent.dropLast(".machine".count))
+                    )
+                else {
+                    throw GenerationError.invalidFormat(
+                        message: "The \(machine.name) instance has an invalid format"
+                    )
+                }
+                guard scheduledTypes.insert(type).inserted else {
+                    continue
+                }
+                let url = path.appendingPathComponent("output.json", isDirectory: false)
+                let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
+                group.addTask {
+                    let kripkeStructureData = try Data(contentsOf: url)
+                    let kripkeStructure = try JSONDecoder().decode(KripkeStructure.self, from: kripkeStructureData)
+                    let store = try StructureCommand.makeStore(type: storeType, path: storeURL)
+                    try await store.load(structure: kripkeStructure)
+                    return (type, store)
+                }
             }
-            guard
-                let type = VariableName(
-                    rawValue: String(path.lastPathComponent.dropLast(".machine".count))
-                )
-            else {
-                throw GenerationError.invalidFormat(
-                    message: "The \(machine.name) instance has an invalid format"
-                )
+            // swiftlint:disable:next closure_body_length
+            for new in self.arrangements {
+                let path = URL(fileURLWithPath: new.path, isDirectory: true)
+                guard path.hasKripkeStructure(suffix: ".arrangement", fileName: "output.stream") else {
+                    throw GenerationError.invalidDependency(
+                        message: "The \(new.name) instance is missing a Kripke structure"
+                    )
+                }
+                guard
+                    let type = VariableName(
+                        rawValue: String(path.lastPathComponent.dropLast(".arrangement".count))
+                    )
+                else {
+                    throw GenerationError.invalidFormat(
+                        message: "The \(new.name) instance has an invalid format"
+                    )
+                }
+                guard scheduledTypes.insert(type).inserted else {
+                    continue
+                }
+                let kripkeStructurePath = path.appendingPathComponent("output.stream", isDirectory: false)
+                let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
+                group.addTask {
+                    let store = try await StructureCommand.makeStore(
+                        type: storeType,
+                        path: storeURL,
+                        jsonFile: kripkeStructurePath,
+                        decoder: JSONDecoder()
+                    )
+                    return (type, store)
+                }
             }
-            guard types[type] == nil else {
-                continue
+            for try await (type, store) in group {
+                types[type] = store
             }
-            let url = path.appendingPathComponent("output.json", isDirectory: false)
-            let kripkeStructureData = try Data(contentsOf: url)
-            let kripkeStructure = try decoder.decode(KripkeStructure.self, from: kripkeStructureData)
-            let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
-            let store = try StructureCommand.makeStore(type: storeType, path: storeURL)
-            try await store.load(structure: kripkeStructure)
-            types[type] = store
-        }
-        // swiftlint:disable:next closure_body_length
-        for new in self.arrangements {
-            let path = URL(fileURLWithPath: new.path, isDirectory: true)
-            guard path.hasKripkeStructure(suffix: ".arrangement", fileName: "output.stream") else {
-                throw GenerationError.invalidDependency(
-                    message: "The \(new.name) instance is missing a Kripke structure"
-                )
-            }
-            guard
-                let type = VariableName(
-                    rawValue: String(path.lastPathComponent.dropLast(".arrangement".count))
-                )
-            else {
-                throw GenerationError.invalidFormat(
-                    message: "The \(new.name) instance has an invalid format"
-                )
-            }
-            guard types[type] == nil else {
-                continue
-            }
-            let kripkeStructurePath = path.appendingPathComponent("output.stream", isDirectory: false)
-            let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
-            let store = try await StructureCommand.makeStore(
-                type: storeType,
-                path: storeURL,
-                jsonFile: kripkeStructurePath,
-                decoder: decoder
-            )
-            types[type] = store
         }
     }
 

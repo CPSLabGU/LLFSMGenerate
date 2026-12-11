@@ -4,6 +4,7 @@ import Foundation
 import JavascriptModel
 import TestHelpers
 import Testing
+import VHDLKripkeStructureStorage
 import VHDLKripkeStructures
 
 /// Tests for ``StructureCommand``.
@@ -72,6 +73,33 @@ final class StructureCommandTests: MachineTester {
         let structures = try model.kripkeStructures
         #expect(structures.count == 1)
         #expect(structures.values.contains(KripkeStructure.pingPongStructure))
+    }
+
+    @Test(arguments: [StoreType.inMemory, .sqlite])
+    func testStoresLoadDistinctAndRepeatedTypes(storeType: StoreType) async throws {
+        try self.manager.createDirectory(at: self.buildFolder, withIntermediateDirectories: true)
+        let nestedPath = self.machineScope.appendingPathComponent("Nested.arrangement", isDirectory: true)
+        try self.manager.createDirectory(at: nestedPath, withIntermediateDirectories: true)
+        let seed = InMemoryStore()
+        try await seed.load(structure: KripkeStructure.pingPongStructure)
+        try await seed.writeJSONLines(to: nestedPath.appendingPathComponent("output.stream"))
+
+        var model = ArrangementModel.pingArrangement(path: self.pingMachineFolder)
+        var repeatedMachine = model.machines[0]
+        repeatedMachine.name = "AnotherPing_inst"
+        model.machines.append(repeatedMachine)
+        model.arrangements = [ArrangementReference(name: "Nested_inst", path: nestedPath.path, mappings: [])]
+
+        let stores = try await model.stores(buildFolder: self.buildFolder, storeType: storeType)
+        #expect(stores.count == 3)
+        for store in stores.values {
+            #expect(try await store.nodeCount == KripkeStructure.pingPongStructure.nodes.count)
+        }
+        let machineStores = stores.filter { $0.key.type.rawValue == "PingMachine" }.map(\.value)
+        #expect(machineStores.count == 2)
+        if machineStores.count == 2 {
+            #expect(machineStores[0] as AnyObject === machineStores[1] as AnyObject)
+        }
     }
 
     /// Test that a model without dependencies returns an empty structure dictionary.
