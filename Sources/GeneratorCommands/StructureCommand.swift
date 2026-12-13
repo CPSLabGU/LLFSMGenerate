@@ -27,9 +27,9 @@ public struct StructureCommand: AsyncParsableCommand {
     @Option(name: .shortAndLong, help: "The computation engine to use for generating Kripke structures.")
     @usableFromInline var engine: Engine = .default
 
-    /// The type of store to use for the Kripke structures.
-    @Option(name: .shortAndLong, help: "The type of store to use for the Kripke structures.")
-    @usableFromInline var store: StoreType = .inMemory
+    /// Whether to export the Kripke structure to the generic model.
+    @Flag(name: .shortAndLong, help: "Whether to export the kripke structure to the generic model.")
+    @usableFromInline var export: Bool = false
 
     /// The path to the JS model file.
     @inlinable var model: URL {
@@ -57,7 +57,7 @@ public struct StructureCommand: AsyncParsableCommand {
 
     /// Make kripke structure store.
     @inlinable
-    static func makeStore(type: StoreType, path: URL? = nil) throws -> any KripkeStructureStore {
+    static func makeStore(type: StoreType, reset: Bool, path: URL? = nil) throws -> any KripkeStructureStore {
         switch type {
         case .inMemory:
             return InMemoryStore()
@@ -67,7 +67,7 @@ public struct StructureCommand: AsyncParsableCommand {
                     message: "SQLite store requires a valid path"
                 )
             }
-            return try SQLiteStore(fileURL: path, reset: true)
+            return try SQLiteStore(fileURL: path, reset: reset)
         }
     }
 
@@ -112,11 +112,12 @@ public struct StructureCommand: AsyncParsableCommand {
         let clock = ContinuousClock()
         var dependentStores: [LLFSMInstance: any KripkeStructureStore] = [:]
         let elapsedTime = try await clock.measure {
-            dependentStores = try await model.stores(buildFolder: self.buildFolder, storeType: self.store)
+            dependentStores = try await model.stores(buildFolder: self.buildFolder, storeType: .sqlite)
         }
         print("Done! Elapsed time: \(elapsedTime)")
-        let url = self.buildFolder.appendingPathComponent("combined.db", isDirectory: false)
-        let combinedStore = try StructureCommand.makeStore(type: self.store, path: url)
+        let type = try VariableName(resource: self.url.lastPathComponent)
+        let url = self.url.appendingPathComponent("\(type.rawValue).db", isDirectory: false)
+        let combinedStore = try StructureCommand.makeStore(type: .sqlite, reset: true, path: url)
         try await arrangement.buildKripkeStructure(
             componentStores: dependentStores,
             into: combinedStore,
@@ -127,6 +128,9 @@ public struct StructureCommand: AsyncParsableCommand {
         //     kripkeStructures: dependencies,
         //     engine: self.engine
         // )
+        guard self.export else {
+            return
+        }
         print("Writing combined structure to:\n\(self.output.path)")
         let writeTime = try await clock.measure {
             try await combinedStore.writeJSONLines(to: self.output, encoder: JSONEncoder(), pageSize: 4096)
@@ -149,17 +153,8 @@ extension ArrangementModel {
         get throws {
             let machines = try self.machines.map {
                 let path = URL(fileURLWithPath: $0.path, isDirectory: true)
-                guard path.path.hasSuffix(".machine") else {
-                    throw GenerationError.invalidDependency(
-                        message: "The \($0.name) instance is missing a Kripke structure"
-                    )
-                }
-                guard
-                    let type = VariableName(
-                        rawValue: String(path.lastPathComponent.dropLast(".machine".count))
-                    ),
-                    let reference = VariableName(rawValue: $0.name)
-                else {
+                let type = try VariableName(resource: path.lastPathComponent)
+                guard let reference = VariableName(rawValue: $0.name) else {
                     throw GenerationError.invalidFormat(
                         message: "The \($0.name) instance has an invalid format"
                     )
@@ -168,17 +163,8 @@ extension ArrangementModel {
             }
             let arrangements = try self.arrangements.map {
                 let path = URL(fileURLWithPath: $0.path, isDirectory: true)
-                guard path.path.hasSuffix(".arrangement") else {
-                    throw GenerationError.invalidDependency(
-                        message: "The \($0.name) instance is missing a Kripke structure"
-                    )
-                }
-                guard
-                    let type = VariableName(
-                        rawValue: String(path.lastPathComponent.dropLast(".arrangement".count))
-                    ),
-                    let reference = VariableName(rawValue: $0.name)
-                else {
+                let type = try VariableName(resource: path.lastPathComponent)
+                guard let reference = VariableName(rawValue: $0.name) else {
                     throw GenerationError.invalidFormat(
                         message: "The \($0.name) instance has an invalid format"
                     )
@@ -298,7 +284,7 @@ extension ArrangementModel {
                     let kripkeStructureData = try Data(contentsOf: url)
                     let kripkeStructure = try JSONDecoder()
                         .decode(KripkeStructure.self, from: kripkeStructureData)
-                    let store = try StructureCommand.makeStore(type: storeType, path: storeURL)
+                    let store = try StructureCommand.makeStore(type: storeType, reset: true, path: storeURL)
                     try await store.load(structure: kripkeStructure)
                     return (type, store)
                 }
@@ -306,31 +292,24 @@ extension ArrangementModel {
             // swiftlint:disable:next closure_body_length
             for new in self.arrangements {
                 let path = URL(fileURLWithPath: new.path, isDirectory: true)
-                guard path.hasKripkeStructure(suffix: ".arrangement", fileName: "output.stream") else {
+                let type = try VariableName(resource: path.lastPathComponent)
+                guard path.hasKripkeStructure(suffix: ".arrangement", fileName: "\(type.rawValue).db") else {
                     throw GenerationError.invalidDependency(
                         message: "The \(new.name) instance is missing a Kripke structure"
-                    )
-                }
-                guard
-                    let type = VariableName(
-                        rawValue: String(path.lastPathComponent.dropLast(".arrangement".count))
-                    )
-                else {
-                    throw GenerationError.invalidFormat(
-                        message: "The \(new.name) instance has an invalid format"
                     )
                 }
                 guard scheduledTypes.insert(type).inserted else {
                     continue
                 }
-                let kripkeStructurePath = path.appendingPathComponent("output.stream", isDirectory: false)
-                let storeURL = buildFolder.appendingPathComponent("\(type).db", isDirectory: false)
+                let kripkeStructurePath = path.appendingPathComponent(
+                    "\(type.rawValue).db",
+                    isDirectory: false
+                )
                 group.addTask {
-                    let store = try await StructureCommand.makeStore(
-                        type: storeType,
-                        path: storeURL,
-                        jsonFile: kripkeStructurePath,
-                        decoder: JSONDecoder()
+                    let store = try StructureCommand.makeStore(
+                        type: .sqlite,
+                        reset: false,
+                        path: kripkeStructurePath
                     )
                     return (type, store)
                 }
@@ -388,4 +367,19 @@ enum StoreType: String, ExpressibleByArgument, CaseIterable, Equatable, Hashable
 
     /// A `SQLiteStore`.
     case sqlite
+}
+
+/// Add init for resource type.
+extension VariableName {
+    /// Initialise from a LLFSM resource.
+    @inlinable
+    init<T>(resource: T) throws where T: StringProtocol {
+        let suffix =
+            resource.hasSuffix(".machine")
+            ? ".machine" : resource.hasSuffix(".arrangement") ? ".arrangement" : nil
+        guard let suffix, let type = VariableName(rawValue: String(resource.dropLast(suffix.count))) else {
+            throw GenerationError.invalidDependency(message: "Invalid resource folder \(resource).")
+        }
+        self = type
+    }
 }
